@@ -1676,7 +1676,7 @@ const mathLevelSupplement=[
   ['Differentiate y = 3x⁴ − 2x².', '12x³ − 4x','Apply the power rule to each term: 12x³ − 4x.',['12x² − 4x','3x³ − 2x','12x⁴ − 4x²']]
  ]
 ];
-indicesPowersByLevel.forEach((bank,i)=>bank.push(...mathLevelSupplement[i]));
+// Keep the Indices & Powers bank topic-specific; general mathematics supplements stay in their original banks.
 
 function selectMathQuestions(mode,lv,bank,count=10){
  const seen=new Set(),unique=bank.filter(q=>{const key=String(Array.isArray(q[0])?q[0].join(','):q[0]).trim().toLowerCase();if(seen.has(key))return false;seen.add(key);return true;});
