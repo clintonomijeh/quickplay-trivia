@@ -751,41 +751,74 @@ function save(){try{localStorage.setItem(storageKey,JSON.stringify(saved))}catch
 function refreshXPDisplays(){const total=Number(saved.xp)||0;['topXP','homeXP','profileXP','progressXP','achievementXP'].forEach(id=>{const el=$(id);if(el)el.textContent=total});const groups=[['playXP',saved.playProgress],['puzzleXP',saved.puzzleProgress],['logicXP',saved.logicProgress],['mathXP',saved.mathProgress?.[mathMode]]];for(const [id,data] of groups){const el=$(id);if(el)el.textContent=(data&&data.xp)||0;}}
 function key(){return exam+'|'+subject}function progress(){return saved.progress[key()]||{unlocked:0,best:{},played:0}}
 function toast(message){$('toast').textContent=message;$('toast').classList.remove('hidden');clearTimeout(toast.handle);toast.handle=setTimeout(()=>$('toast').classList.add('hidden'),2500)}
-let quickPlayScreenStack=[];
-function go(name, scrollToTop=true, historyMode='push'){
- const target=$('screen-'+name);
- if(!target)return;
- document.querySelectorAll('.screen').forEach(s=>s.classList.add('hidden'));
- target.classList.remove('hidden');
- const focused=['quiz','results','play-quiz','play-results','math-game','math-results','puzzle-quiz','puzzle-results','logic-quiz','logic-results'].includes(name);
- document.body.classList.toggle('focus-mode',focused);
- const tabMap={home:'home',exams:['exams','subjects','levels','pathway-placeholder'].includes(name)?'exams':name,
- play:['play','play-levels','math-modes','math-levels','puzzle-levels','logic-levels'].includes(name)?'play':name,achievements:'achievements',profile:'profile',progress:'profile',settings:'profile'};
- const active=tabMap[name]||'home';
- document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===active));
- if(historyMode!=='none'){
-  if(historyMode==='replace'){
-   if(quickPlayScreenStack.length)quickPlayScreenStack[quickPlayScreenStack.length-1]=name;
-   else quickPlayScreenStack=[name];
-  }else if(quickPlayScreenStack[quickPlayScreenStack.length-1]!==name){
-   quickPlayScreenStack.push(name);
+const QP_FOCUSED = ['quiz','results','play-quiz','play-results','math-game','math-results',
+  'puzzle-quiz','puzzle-results','logic-quiz','logic-results'];
+const QP_QUIZ_SCREENS = ['quiz','play-quiz','math-game','puzzle-quiz','logic-quiz'];
+const QP_TAB_ROOTS = ['home','exams','play','achievements','profile'];
+const QP_TAB_OF = {
+  home:'home',
+  exams:'exams', subjects:'exams', levels:'exams', 'pathway-placeholder':'exams',
+  play:'play', 'play-levels':'play', 'math-modes':'play', 'math-levels':'play',
+  'puzzle-levels':'play', 'logic-levels':'play',
+  achievements:'achievements',
+  profile:'profile', 'profile-editor':'profile', progress:'profile', settings:'profile'
+};
+
+let quickPlayScreenStack = [];
+let quickPlayTabNav = false;
+
+document.addEventListener('click', e => {
+  if (e.target.closest('.bottom-nav button')) {
+    quickPlayTabNav = true;
+    setTimeout(() => { quickPlayTabNav = false; }, 0);
   }
- }
- // Remember the last safe section, but never restore an unfinished quiz/game screen.
- if(!focused){
-  const section = ['exams','subjects','levels'].includes(name) ? 'exams' :
-   ['play','play-levels','math-modes','math-levels','puzzle-levels','logic-levels'].includes(name) ? 'play' :
-   ['home','profile','progress','achievements','daily'].includes(name) ? name : null;
-  if(section && saved.lastSection!==section){saved.lastSection=section;save();}
- }
- if(scrollToTop) window.scrollTo({top:0,behavior:'auto'});
- if(name==='home')renderHome();
- if(name==='progress')renderProgress();
- if(name==='profile')renderProfile();
- if(name==='profile-editor')renderProfile();
- if(name==='settings')applyAppearance();
- if(name==='achievements')renderAchievements();
- if(name==='daily')renderDaily();
+}, true);
+
+function go(name, scrollToTop = true, historyMode = 'push') {
+  const target = $('screen-' + name);
+  if (!target) return;
+
+  document.querySelectorAll('.screen').forEach(s => s.classList.add('hidden'));
+  target.classList.remove('hidden');
+
+  const focused = QP_FOCUSED.includes(name);
+  document.body.classList.toggle('focus-mode', focused);
+
+  const active = QP_TAB_OF[name] || 'home';
+  document.querySelectorAll('.bottom-nav button').forEach(b =>
+    b.classList.toggle('active', b.dataset.tab === active)
+  );
+
+  if (!focused && historyMode !== 'none') {
+    const st = quickPlayScreenStack;
+    if (quickPlayTabNav && QP_TAB_ROOTS.includes(name)) {
+      quickPlayScreenStack = name === 'home' ? ['home'] : ['home', name];
+    } else if (historyMode === 'replace') {
+      if (st.length) st[st.length - 1] = name; else st.push(name);
+    } else {
+      const idx = st.lastIndexOf(name);
+      if (idx >= 0) st.length = idx + 1; else st.push(name);
+    }
+    if (quickPlayScreenStack.length > 40)
+      quickPlayScreenStack.splice(0, quickPlayScreenStack.length - 40);
+  }
+
+  // Preserve the app's existing last-section persistence.
+  if (!focused) {
+    const section = ['exams','subjects','levels'].includes(name) ? 'exams' :
+      ['play','play-levels','math-modes','math-levels','puzzle-levels','logic-levels'].includes(name) ? 'play' :
+      ['home','profile','progress','achievements','daily'].includes(name) ? name : null;
+    if (section && saved.lastSection !== section) { saved.lastSection = section; save(); }
+  }
+
+  if (scrollToTop) window.scrollTo({ top: 0, behavior: 'auto' });
+
+  if (name === 'home') renderHome();
+  if (name === 'progress') renderProgress();
+  if (name === 'profile' || name === 'profile-editor') renderProfile();
+  if (name === 'settings') applyAppearance();
+  if (name === 'achievements') renderAchievements();
+  if (name === 'daily') renderDaily();
 }
 function currentQuickPlayScreen(){const visible=document.querySelector('.screen:not(.hidden)');return visible?visible.id.replace(/^screen-/,''):'home'}
 function stopScreenTimer(name){
@@ -818,53 +851,87 @@ function showQuickPlayExitConfirmation(){
  overlay.addEventListener('click',e=>{if(e.target===overlay)cancel.click()});
  actions.append(cancel,exit);dialog.append(heading,message,actions);overlay.append(dialog);document.body.append(overlay);cancel.focus();
 }
-function ensureQuickPlayHistoryGuard(){
- if(!window.history||!history.pushState)return;
- try{
-  if(!history.state||!history.state.quickplayGuard){
-   history.replaceState({quickplay:true,base:true},'');
-   history.pushState({quickplay:true,quickplayGuard:true},'');
-  }
- }catch(e){}
+function ensureQuickPlayHistoryGuard() {
+    try {
+        if (!(history.state && history.state.quickplayGuard)) {
+            history.pushState({ quickplay: true, quickplayGuard: true }, '');
+        }
+    } catch (e) {}
 }
-function quickPlayBackOneStep(fallback){
- const current=currentQuickPlayScreen();
- if(current==='home'){showQuickPlayExitConfirmation();ensureQuickPlayHistoryGuard();return}
- let destination=null;
- if(fallback){
-  const idx=quickPlayScreenStack.lastIndexOf(fallback);
-  if(idx>=0){quickPlayScreenStack=quickPlayScreenStack.slice(0,idx+1);destination=fallback}
- }
- if(!destination&&quickPlayScreenStack.length>1){quickPlayScreenStack.pop();destination=quickPlayScreenStack[quickPlayScreenStack.length-1]}
- if(!destination)destination=fallback||'home';
- if(!quickPlayScreenStack.length)quickPlayScreenStack=[destination];
- stopScreenTimer(current);
- go(destination,false,'none');
- if(destination==='subjects')renderSubjects();
- if(destination==='levels')renderLevels();
- if(destination==='math-modes')openMathModes();
- if(destination==='home')renderHome();
- ensureQuickPlayHistoryGuard();
-}
-function installQuickPlayBackNavigation(){
- if(quickPlayBackInstalled||!window.history||!history.pushState)return;
- quickPlayBackInstalled=true;
- if(!quickPlayScreenStack.length)quickPlayScreenStack=[currentQuickPlayScreen()];
- try{
-  history.replaceState({quickplay:true,base:true},'');
-  history.pushState({quickplay:true,quickplayGuard:true},'');
- }catch(e){}
- window.addEventListener('popstate',()=>{
-  if(quickPlayExitApproved)return;
-  const current=currentQuickPlayScreen();
-  if(quickPlayExitPromptOpen){ensureQuickPlayHistoryGuard();return}
-  if(current==='home'||quickPlayScreenStack.length<=1){
-   showQuickPlayExitConfirmation();
-   ensureQuickPlayHistoryGuard();
-   return;
+const qpCall = n => typeof window[n] === 'function' && window[n]();
+const QP_BACK_RENDER = {
+  subjects: () => renderSubjects(),
+  levels: () => renderLevels(),
+  'math-modes': () => openMathModes(),
+  'play-levels': () => qpCall('renderPlayLevels'),
+  'math-levels': () => qpCall('renderMathLevels'),
+  'puzzle-levels': () => qpCall('renderPuzzleLevels'),
+  'logic-levels': () => qpCall('renderLogicLevels')
+};
+
+function quickPlayBackOneStep(fallback) {
+  const current = currentQuickPlayScreen();
+
+  if (current === 'home') {
+    showQuickPlayExitConfirmation();
+    ensureQuickPlayHistoryGuard();
+    return;
   }
-  quickPlayBackOneStep();
- });
+
+  if (QP_QUIZ_SCREENS.includes(current) &&
+      !confirm('Leave this quiz? Your progress in it will be lost.')) {
+    ensureQuickPlayHistoryGuard();
+    return;
+  }
+
+  const st = quickPlayScreenStack;
+  if (st[st.length - 1] === current) st.pop();
+
+  let destination = st[st.length - 1];
+  if (!destination) {
+    destination = (fallback && fallback !== current) ? fallback : 'home';
+    st.push(destination);
+  }
+
+  stopScreenTimer(current);
+  go(destination, false, 'none');
+  if (QP_BACK_RENDER[destination]) QP_BACK_RENDER[destination]();
+
+  ensureQuickPlayHistoryGuard();
+}
+function installQuickPlayBackNavigation() {
+    if (quickPlayBackInstalled ||
+        !window.history ||
+        !history.pushState) return;
+
+    quickPlayBackInstalled = true;
+
+    if (!quickPlayScreenStack.length) {
+        const start = currentQuickPlayScreen();
+        quickPlayScreenStack = start === 'home' ? ['home'] : ['home', start];
+    }
+
+    try {
+        history.replaceState({ quickplay: true, base: true }, '');
+        history.pushState({ quickplay: true, quickplayGuard: true }, '');
+    } catch (e) {}
+
+    window.addEventListener('popstate', () => {
+        if (quickPlayExitApproved) return;
+
+        if (quickPlayExitPromptOpen) {
+            ensureQuickPlayHistoryGuard();
+            return;
+        }
+
+        if (currentQuickPlayScreen() === 'home') {
+            showQuickPlayExitConfirmation();
+            ensureQuickPlayHistoryGuard();
+            return;
+        }
+
+        quickPlayBackOneStep();
+    });
 }
 function gameRecords(){const items=[['Trivia Quiz',saved.playProgress],['Mental Maths',saved.mathProgress?.mental],['Number Challenge',saved.mathProgress?.number],['Math Sprint',saved.mathProgress?.sprint],['Equation Master',saved.mathProgress?.equation],['Puzzles',saved.puzzleProgress],['Logic & Reasoning',saved.logicProgress]];return items.map(([name,p])=>({name,attempts:p?.attempts||0,passed:p?.passed||0,best:Math.max(0,...Object.values(p?.best||{})),xp:p?.xp||0}));}
 function allGameStats(){const rows=gameRecords(),attempts=rows.reduce((n,r)=>n+r.attempts,0),levels=rows.reduce((n,r)=>n+r.passed,0),best=Math.max(0,...rows.map(r=>r.best),saved.best||0);return {rows,attempts,levels,best};}
@@ -2252,7 +2319,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()
  else if(tab==='profile'){go('profile');}
 }));
 
-$('topProfileShortcut').addEventListener('click',()=>go('profile'));$('editPlayerCard').addEventListener('click',()=>{renderProfile();go('profile-editor')});$('playNow').addEventListener('click',()=>go('play'));$('openDaily').addEventListener('click',()=>go('daily'));$('dailyNext').addEventListener('click',()=>{if(dailyAnswers[dailyIndex]===null)return;if(dailyIndex<4){dailyIndex++;renderDailyQuestion()}else finishDaily()});$('dailyRetryRecovery').addEventListener('click',()=>{const d=saved.daily||{};const i=(d.history||[]).findIndex(h=>h.date===localDayKey()&&h.correct===0&&h.score===0);if(i<0)return;const failed=d.history.splice(i,1)[0];saved.xp=Math.max(0,(saved.xp||0)-(failed.xp||0));d.total=Math.max(0,(d.total||0)-1);const dates=[...new Set((d.history||[]).map(h=>h.date))].sort().reverse();let streak=0,expected=dateOffsetKey(-1);for(const date of dates){if(date!==expected)break;streak++;const dt=new Date(expected+'T12:00:00');dt.setDate(dt.getDate()-1);expected=localDayKey(dt)}d.streak=streak;d.lastDate=dates[0]||'';save();renderDaily();renderDailyHome();toast('Unfair attempt cleared. You can try again!')});document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));document.querySelectorAll('[data-pathway]').forEach(b=>b.addEventListener('click',()=>{const name=b.dataset.pathway;exam=name==='Professional Exams'?'professional':name==='University & Polytechnic'?'tertiary':'international';subject='';renderSubjects();go('subjects')}));document.querySelectorAll('[data-back]').forEach(b=>b.addEventListener('click',()=>quickPlayBackOneStep(b.dataset.back)));$('startQuiz').addEventListener('click',startQuiz);$('prevQuestion').addEventListener('click',()=>{if(index>0){index--;renderQuestion()}});$('nextQuestion').addEventListener('click',()=>{if(answers[index]===null)return;if(index<quizQuestions.length-1){index++;renderQuestion()}else finish()});$('quitQuiz').addEventListener('click',()=>{if(confirm('Exit this quiz? Your current attempt will not be scored.')){clearInterval(timerHandle);go('levels')}});$('continueHome').addEventListener('click',()=>go('home'));$('retryQuiz').addEventListener('click',()=>{go('levels');renderLevels()});$('reviewAnswers').addEventListener('click',renderReview);document.querySelectorAll('[data-avatar]').forEach(b=>b.addEventListener('click',()=>{saved.avatar=b.dataset.avatar;document.querySelectorAll('[data-avatar]').forEach(x=>x.classList.toggle('selected',x===b));setPlayerAvatar($('profileAvatarPreview'),saved.avatar)}));$('profileForm').addEventListener('submit',e=>{e.preventDefault();saved.name=$('profileName').value.trim().slice(0,18)||'Player';save();renderHome();renderProfile();go('profile');toast('Profile saved.')});$('appearanceSetting').addEventListener('change',e=>{saved.settings=saved.settings||{};saved.settings.appearance=e.target.value==='dark'?'dark':'light';save();applyAppearance();toast(saved.settings.appearance==='dark'?'Dark mode enabled.':'Light mode enabled.')});$('soundSetting').addEventListener('change',e=>{saved.settings=saved.settings||{};saved.settings.soundEffects=e.target.value==='on';save();toast(saved.settings.soundEffects?'Sound effects enabled.':'Sound effects disabled.')});
+$('topProfileShortcut').addEventListener('click',()=>go('profile'));$('editPlayerCard').addEventListener('click',()=>{renderProfile();go('profile-editor')});$('playNow').addEventListener('click',()=>go('play'));$('openDaily').addEventListener('click',()=>go('daily'));$('dailyNext').addEventListener('click',()=>{if(dailyAnswers[dailyIndex]===null)return;if(dailyIndex<4){dailyIndex++;renderDailyQuestion()}else finishDaily()});$('dailyRetryRecovery').addEventListener('click',()=>{const d=saved.daily||{};const i=(d.history||[]).findIndex(h=>h.date===localDayKey()&&h.correct===0&&h.score===0);if(i<0)return;const failed=d.history.splice(i,1)[0];saved.xp=Math.max(0,(saved.xp||0)-(failed.xp||0));d.total=Math.max(0,(d.total||0)-1);const dates=[...new Set((d.history||[]).map(h=>h.date))].sort().reverse();let streak=0,expected=dateOffsetKey(-1);for(const date of dates){if(date!==expected)break;streak++;const dt=new Date(expected+'T12:00:00');dt.setDate(dt.getDate()-1);expected=localDayKey(dt)}d.streak=streak;d.lastDate=dates[0]||'';save();renderDaily();renderDailyHome();toast('Unfair attempt cleared. You can try again!')});document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));document.querySelectorAll('[data-pathway]').forEach(b=>b.addEventListener('click',()=>{const name=b.dataset.pathway;exam=name==='Professional Exams'?'professional':name==='University & Polytechnic'?'tertiary':'international';subject='';renderSubjects();go('subjects')}));document.addEventListener('click', e => { const b = e.target.closest('[data-back]'); if (b) quickPlayBackOneStep(b.dataset.back); });$('startQuiz').addEventListener('click',startQuiz);$('prevQuestion').addEventListener('click',()=>{if(index>0){index--;renderQuestion()}});$('nextQuestion').addEventListener('click',()=>{if(answers[index]===null)return;if(index<quizQuestions.length-1){index++;renderQuestion()}else finish()});$('quitQuiz').addEventListener('click',()=>{if(confirm('Exit this quiz? Your current attempt will not be scored.')){clearInterval(timerHandle);go('levels')}});$('continueHome').addEventListener('click',()=>go('home'));$('retryQuiz').addEventListener('click',()=>{go('levels');renderLevels()});$('reviewAnswers').addEventListener('click',renderReview);document.querySelectorAll('[data-avatar]').forEach(b=>b.addEventListener('click',()=>{saved.avatar=b.dataset.avatar;document.querySelectorAll('[data-avatar]').forEach(x=>x.classList.toggle('selected',x===b));setPlayerAvatar($('profileAvatarPreview'),saved.avatar)}));$('profileForm').addEventListener('submit',e=>{e.preventDefault();saved.name=$('profileName').value.trim().slice(0,18)||'Player';save();renderHome();renderProfile();go('profile');toast('Profile saved.')});$('appearanceSetting').addEventListener('change',e=>{saved.settings=saved.settings||{};saved.settings.appearance=e.target.value==='dark'?'dark':'light';save();applyAppearance();toast(saved.settings.appearance==='dark'?'Dark mode enabled.':'Light mode enabled.')});$('soundSetting').addEventListener('change',e=>{saved.settings=saved.settings||{};saved.settings.soundEffects=e.target.value==='on';save();toast(saved.settings.soundEffects?'Sound effects enabled.':'Sound effects disabled.')});
 // Backup is a dedicated destination in the three-dot More menu.
 // Backup History uses IndexedDB so backup files do not consume localStorage space.
 const backupDBName='quickplayTriviaBackupHistory';
